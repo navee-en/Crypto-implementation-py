@@ -1,19 +1,35 @@
-from Crypto.Cipher import AES
 import base64
+import os
 
-key = b'16byteSecretKey!'
+from Crypto.Cipher import AES
+from Crypto.Random import get_random_bytes
+from Crypto.Util.Padding import pad, unpad
 
-def pad(text):
-    while len(text) % 16 != 0:
-        text += " "
-    return text
 
-def encrypt_aes(text):
-    cipher = AES.new(key, AES.MODE_ECB)
-    encrypted = cipher.encrypt(pad(text).encode())
-    return base64.b64encode(encrypted).decode()
+def _get_key() -> bytes:
+    key = os.environ.get("AES_KEY")
+    if not key:
+        raise ValueError("AES_KEY environment variable is required.")
+    key_bytes = key.encode("utf-8")
+    if len(key_bytes) not in (16, 24, 32):
+        raise ValueError("AES_KEY must be 16, 24, or 32 bytes long.")
+    return key_bytes
 
-def decrypt_aes(enc_text):
-    cipher = AES.new(key, AES.MODE_ECB)
-    decrypted = cipher.decrypt(base64.b64decode(enc_text)).decode()
-    return decrypted.strip()
+
+def encrypt_aes(text: str) -> str:
+    key = _get_key()
+    data = text.encode("utf-8")
+    iv = get_random_bytes(AES.block_size)
+    cipher = AES.new(key, AES.MODE_CBC, iv)
+    encrypted = cipher.encrypt(pad(data, AES.block_size))
+    return base64.b64encode(iv + encrypted).decode("utf-8")
+
+
+def decrypt_aes(enc_text: str) -> str:
+    key = _get_key()
+    raw = base64.b64decode(enc_text.encode("utf-8"))
+    iv = raw[:AES.block_size]
+    ciphertext = raw[AES.block_size:]
+    cipher = AES.new(key, AES.MODE_CBC, iv)
+    decrypted = unpad(cipher.decrypt(ciphertext), AES.block_size)
+    return decrypted.decode("utf-8")
